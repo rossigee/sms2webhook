@@ -119,7 +119,7 @@ dependencies {
     annotationProcessor 'androidx.room:room-compiler:2.8.5'
 
     implementation 'androidx.activity:activity:1.13.0'
-    implementation 'androidx.fragment:fragment:1.9.1'
+    implementation 'androidx.fragment:fragment:1.9.2'
 
     // Added for MVVM architecture
     implementation 'androidx.lifecycle:lifecycle-viewmodel:2.11.0'
