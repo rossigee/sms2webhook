@@ -11,6 +11,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.security.NoSuchAlgorithmException;
+import java.util.HashSet;
+import java.util.Set;
 
 import androidx.annotation.NonNull;
 import androidx.preference.PreferenceManager;
@@ -215,9 +217,38 @@ public class SmsStoreWorker extends Worker {
             }
 
             saveWatermark(watermark);
+            pruneCache(cursor);
             app.updateStats();
 
             return Result.success();
+        }
+    }
+
+    /**
+     * Drops cache records for messages that are no longer in the inbox.
+     *
+     * <p>Every message has been dealt with by the time this runs, so a failure here
+     * is logged rather than failing the sync. The next sync tries again.
+     */
+    private void pruneCache(Cursor cursor) {
+        try {
+            int total = cursor.getCount();
+            if (!DigestCache.needsPruning(context, total)) {
+                return;
+            }
+            Set<String> inboxDigests = new HashSet<>();
+            for (int position = 0; position < total; position++) {
+                if (!cursor.moveToPosition(position)) {
+                    // An incomplete set would make messages still in the inbox look
+                    // deleted, and dropping their records would re-upload them.
+                    Log.w(TAG, "Could not read the whole inbox; not pruning the cache");
+                    return;
+                }
+                inboxDigests.add(DigestUtil.getMessageDigest(encodeMessage(cursor)));
+            }
+            DigestCache.prune(context, inboxDigests);
+        } catch (NoSuchAlgorithmException | RuntimeException e) {
+            Log.e(TAG, "Failed to prune the cache", e);
         }
     }
 
