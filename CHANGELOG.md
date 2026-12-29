@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.2.2] - 2026-12-30
+
+Patch release after 2.2.1. No change to the webhook format.
+
+### 🐛 Fixes
+- **The activity log no longer jumps to the top while you are reading back through it.** It
+  only follows new entries when you are already near the top, and it redraws only the
+  entries that changed. (#96)
+- **The record of handled messages no longer grows without limit.** Beyond 5000 entries,
+  the oldest records of messages no longer in the inbox are dropped. Messages still in
+  the inbox always keep theirs, so a full sync does not upload them again. (#97)
+
+### 🔧 Build
+- Lint errors now fail the build. (#98)
+- Updated Gradle to 9.9.4 and the Android Gradle Plugin to 9.5.3.
+- Updated AndroidX Activity to 1.13.1, Fragment to 1.9.2, Lifecycle to 2.11.1 and
+  ZXing core to 3.6.0, plus the test libraries.
+
+---
+
 ## [2.2.1] - 2026-10-06
 
 Patch release after 2.2.0. No behaviour change to SMS handling or webhook format.
