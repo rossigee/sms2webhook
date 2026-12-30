@@ -1,9 +1,12 @@
 package org.golder.sms2webhook;
 
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.database.ContentObserver;
 import android.database.Cursor;
 import android.database.SQLException;
+import android.os.SystemClock;
 import android.provider.Telephony;
 import android.util.Log;
 
@@ -13,6 +16,8 @@ import org.json.JSONObject;
 import java.security.NoSuchAlgorithmException;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 import androidx.annotation.NonNull;
 import androidx.preference.PreferenceManager;
@@ -53,7 +58,16 @@ public class SmsStoreWorker extends Worker {
      */
     private static final int GIVE_UP = Integer.MIN_VALUE;
 
+    /** How long one run waits for the message that queued it to reach the inbox. */
+    private static final long ARRIVAL_TIMEOUT_MS = 10_000;
+
+    /** How many more runs look for that message before it is given up on. */
+    private static final int MAX_ARRIVAL_RETRIES = 2;
+
     private final Context context;
+
+    /** Released when the SMS provider changes or the work is stopped. */
+    private final Semaphore inboxChanged = new Semaphore(0);
 
     public SmsStoreWorker(@NonNull Context context, @NonNull WorkerParameters parameters) {
         super(context, parameters);
@@ -105,6 +119,88 @@ public class SmsStoreWorker extends Worker {
     @NonNull
     @Override
     public Result doWork() {
+        IncomingSms incoming = IncomingSms.fromData(getInputData());
+        boolean arrived = incoming == null || awaitInInbox(incoming);
+
+        // Synced even if the message has not turned up, so that anything else
+        // outstanding is not held back by it.
+        Result result = sync();
+
+        // Bounded, because the message may never be saved: a messaging app can
+        // block it as spam, or the user can delete it first.
+        if (!arrived && Result.success().equals(result)
+                && getRunAttemptCount() < MAX_ARRIVAL_RETRIES) {
+            Log.w(TAG, "The received message is not in the inbox yet; will check again");
+            return Result.retry();
+        }
+        return result;
+    }
+
+    /**
+     * Waits for the messaging app to save a received message to the inbox.
+     *
+     * <p>Watches the provider rather than pausing for a fixed time, so the sync
+     * starts as soon as the message is there.
+     *
+     * @return whether the message is in the inbox
+     */
+    private boolean awaitInInbox(IncomingSms incoming) {
+        ContentResolver resolver = context.getContentResolver();
+        ContentObserver observer = new ContentObserver(null) {
+            @Override
+            public void onChange(boolean selfChange) {
+                inboxChanged.release();
+            }
+        };
+        // Registered before the first check, so a save between the two is not missed.
+        resolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer);
+        try {
+            long deadline = SystemClock.elapsedRealtime() + ARRIVAL_TIMEOUT_MS;
+            while (!isStopped()) {
+                inboxChanged.drainPermits();
+                if (isInInbox(resolver, incoming)) {
+                    return true;
+                }
+                long remaining = deadline - SystemClock.elapsedRealtime();
+                if (remaining <= 0 || !inboxChanged.tryAcquire(remaining, TimeUnit.MILLISECONDS)) {
+                    // One last look, in case the provider did not announce the change.
+                    return isInInbox(resolver, incoming);
+                }
+            }
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } finally {
+            resolver.unregisterContentObserver(observer);
+        }
+    }
+
+    private static boolean isInInbox(ContentResolver resolver, IncomingSms incoming) {
+        try (Cursor cursor = resolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                new String[]{Telephony.Sms.BODY, Telephony.Sms.DATE_SENT, Telephony.Sms.DATE},
+                Telephony.Sms.DATE_SENT + " = ? OR " + Telephony.Sms.DATE + " >= ?",
+                new String[]{
+                        String.valueOf(incoming.sentAt),
+                        String.valueOf(incoming.earliestDate())},
+                null)) {
+            while (cursor != null && cursor.moveToNext()) {
+                if (incoming.matches(cursor.getString(0), cursor.getLong(1), cursor.getLong(2))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    /** Wakes {@link #awaitInInbox} so that stopping the sync takes effect at once. */
+    @Override
+    public void onStopped() {
+        inboxChanged.release();
+    }
+
+    private Result sync() {
         Log.i(TAG, "Working...");
 
         MainApplication app = (MainApplication) context.getApplicationContext();

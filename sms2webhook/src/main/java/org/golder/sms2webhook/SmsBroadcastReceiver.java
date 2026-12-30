@@ -35,6 +35,20 @@ public class SmsBroadcastReceiver extends BroadcastReceiver {
         // keeps the process alive, so a posted runnable could be dropped and the
         // message never forwarded. WorkManager.enqueue is thread-safe and does not
         // block, so running it inline is what makes the request durable.
-        new SmsStoreWorkerRunnable(context.getApplicationContext()).run();
+        IncomingSms incoming = IncomingSms.of(
+                fullBody(messages), messages[0].getTimestampMillis(), System.currentTimeMillis());
+        new SmsStoreWorkerRunnable(context.getApplicationContext(), incoming).run();
+    }
+
+    /** Joins the parts of a long message, which the inbox stores as one row. */
+    private static String fullBody(SmsMessage[] parts) {
+        StringBuilder body = new StringBuilder();
+        for (SmsMessage part : parts) {
+            String text = part.getDisplayMessageBody();
+            if (text != null) {
+                body.append(text);
+            }
+        }
+        return body.toString();
     }
 }

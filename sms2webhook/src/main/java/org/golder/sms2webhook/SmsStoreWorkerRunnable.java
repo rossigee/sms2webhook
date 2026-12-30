@@ -14,10 +14,20 @@ public class SmsStoreWorkerRunnable implements Runnable {
     private static final String TAG = SmsStoreWorkerRunnable.class.getSimpleName();
 
     private final Context context;
+    private final Data inputData;
 
     public SmsStoreWorkerRunnable(Context ctx) {
-        super();
+        this(ctx, Data.EMPTY);
+    }
+
+    /** Queues a sync that waits for a received message to be saved to the inbox. */
+    SmsStoreWorkerRunnable(Context ctx, IncomingSms incoming) {
+        this(ctx, incoming.toData());
+    }
+
+    private SmsStoreWorkerRunnable(Context ctx, Data inputData) {
         this.context = ctx;
+        this.inputData = inputData;
     }
 
     @Override
@@ -33,10 +43,9 @@ public class SmsStoreWorkerRunnable implements Runnable {
         Log.i(TAG, "Running worker...");
         Constraints.Builder builder = new Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED);
-        Data.Builder data = new Data.Builder();
         OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(SmsStoreWorker.class)
                 .addTag(SmsStoreWorker.WORK_TAG)
-                .setInputData(data.build())
+                .setInputData(inputData)
                 .setConstraints(builder.build())
                 .build();
 
