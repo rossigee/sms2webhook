@@ -74,11 +74,20 @@ jobs:
         run: ./gradlew assembleRelease --stacktrace
 
       - name: Verify signed release APK
+        env:
+          EXPECTED_CERT: 4932517eaf4a0dc3191dd261301edb3ba786b08725fbcd4148011c281daa2533
         run: |
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           APKSIGNER=$(printf '%s\n' "$SDK"/build-tools/*/apksigner | sort -V | tail -n 1)
           "$APKSIGNER" verify --verbose --print-certs \
-            "$MODULE/build/outputs/apk/release/sms2webhook-release.apk"
+            "$MODULE/build/outputs/apk/release/sms2webhook-release.apk" > certs.txt
+          cat certs.txt
+          # Shared with android-expenses. A different certificate means installed
+          # copies cannot update, so stop before anything ships.
+          if ! grep -q "certificate SHA-256 digest: $EXPECTED_CERT" certs.txt; then
+            echo "::error::The APK is not signed with the expected release key."
+            exit 1
+          fi
 
       - name: Remove signing keystore
         if: ${{ always() && !cancelled() }}
@@ -100,15 +109,14 @@ jobs:
           if [ -z "$PREV_TAG" ]; then
             echo "CHANGELOG=Initial release" >> $GITHUB_OUTPUT
           else
-            # Generate changelog between tags
-            CHANGELOG=$(git log $PREV_TAG..${{ steps.version.outputs.VERSION_TAG }} --pretty=format:"- %s" --no-merges | head -20)
-
-            # Escape multiline string for GitHub Actions
-            CHANGELOG="${CHANGELOG//'%'/'%25'}"
-            CHANGELOG="${CHANGELOG//$'\n'/'%0A'}"
-            CHANGELOG="${CHANGELOG//$'\r'/'%0D'}"
-
-            echo "CHANGELOG=$CHANGELOG" >> $GITHUB_OUTPUT
+            # A delimited block keeps the line breaks. The %0A escaping used
+            # before is no longer decoded and showed up in the release notes.
+            {
+              echo "CHANGELOG<<END_OF_CHANGELOG"
+              git log $PREV_TAG..${{ steps.version.outputs.VERSION_TAG }} --pretty=format:"- %s" --no-merges | head -20
+              echo
+              echo "END_OF_CHANGELOG"
+            } >> $GITHUB_OUTPUT
           fi
 
       - name: Create Release
