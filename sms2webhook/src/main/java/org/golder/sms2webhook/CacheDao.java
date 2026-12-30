@@ -5,6 +5,8 @@ import androidx.room.Insert;
 import androidx.room.OnConflictStrategy;
 import androidx.room.Query;
 
+import java.util.List;
+
 @Dao
 public interface CacheDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -37,9 +39,14 @@ public interface CacheDao {
     @Query("DELETE FROM cacheentry")
     void clear();
     
-    @Query("DELETE FROM cacheentry WHERE key NOT IN (SELECT key FROM cacheentry ORDER BY created_at DESC LIMIT 5000)")
-    void pruneOldEntries();
-    
+    /** Every recorded key, oldest first, so that pruning drops the oldest records. */
+    @Query("SELECT key FROM cacheentry ORDER BY created_at ASC")
+    List<String> getKeysOldestFirst();
+
+    /** Callers must batch: SQLite limits how many values one statement can bind. */
+    @Query("DELETE FROM cacheentry WHERE key IN (:keys)")
+    void delete(List<String> keys);
+
     @Query("SELECT COUNT(DISTINCT key) FROM cacheentry")
     int getUniqueCount();
     
