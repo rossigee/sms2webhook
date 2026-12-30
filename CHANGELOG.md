@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.2.3] - 2026-12-30
+
+Patch release after 2.2.2. No change to the webhook format.
+
+### 🐛 Fixes
+- **A received SMS no longer waits for the next sync to be uploaded.** The sync could look
+  at the inbox before the messaging app had saved the new message, find nothing, and leave
+  it until another SMS arrived or you tapped Sync. It now waits for that message to appear,
+  and checks again later if it has not. (#113)
+
+### 📦 Also new if you are updating from 2.2.1
+- The activity log no longer jumps to the top while you are reading back through it. (#96)
+- The record of handled messages no longer grows without limit. (#97)
+- Updated AndroidX and ZXing libraries.
+
+---
+
 ## [2.2.2] - 2026-12-30
 
 Patch release after 2.2.1. No change to the webhook format.
