@@ -80,7 +80,7 @@ adb logcat -s AndroidRuntime:E org.golder.sms2webhook:V
 
 ### SMS Processing Flow
 1. SMS received → SmsBroadcastReceiver
-2. Message queued → SmsStoreWorker
+2. Sync queued → SmsStoreWorker, which waits for the messaging app to save that message to the inbox (IncomingSms)
 3. Hash checked against cache → DigestCache
 4. If new, upload to webhook → WebhookUploader
 5. On success, add to cache → CacheDatabase
